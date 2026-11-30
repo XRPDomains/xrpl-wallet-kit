@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+- Enable Clasp and Privy by wallet ID in the browser bundle.
+- Add email-only Privy login without an OAuth callback route, and load the provider on demand.
+- Improve the contrast of Privy verification code inputs in dark mode.
+
 ## 0.3.4
 
 - Add the opt-in Privy adapter for native XRPL Mainnet and Testnet wallets, with email OTP, optional OAuth and transaction review.

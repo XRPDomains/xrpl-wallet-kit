@@ -71,11 +71,14 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "./xahauname-loader": resolve(__dirname, "src/xahauname-lazy.ts"),
+        "./privy-provider": resolve(__dirname, "src/privy-lazy.ts"),
         "@xrpl-wallet-kit/xahau/lazy": resolve(__dirname, "src/xahau-lazy.ts"),
         "@xrpl-wallet-kit/client": resolve(__dirname, "../client/src/index.ts"),
         "@xrpl-wallet-kit/core": resolve(__dirname, "../core/src/index.ts"),
         "@xrpl-wallet-kit/ui": resolve(__dirname, "../ui/src/index.ts"),
         "@xrpl-wallet-kit/adapter-crossmark": resolve(__dirname, "../adapters/crossmark/src/index.ts"),
+        "@xrpl-wallet-kit/adapter-clasp": resolve(__dirname, "../adapters/clasp/src/index.ts"),
+        "@xrpl-wallet-kit/adapter-privy": resolve(__dirname, "../adapters/privy/src/index.ts"),
         "@xrpl-wallet-kit/adapter-dropfi": resolve(__dirname, "../adapters/dropfi/src/index.ts"),
         "@xrpl-wallet-kit/adapter-gemwallet": resolve(__dirname, "../adapters/gemwallet/src/index.ts"),
         "@xrpl-wallet-kit/adapter-ledger": resolve(__dirname, "../adapters/ledger/src/index.ts"),

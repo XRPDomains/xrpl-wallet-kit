@@ -1,6 +1,6 @@
 {
   "name": "@xrpl-wallet-kit/browser",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Browser-ready XRPL Wallet Kit bundle for vanilla JavaScript and legacy HTML sites.",
   "license": "MIT",
   "type": "module",
@@ -26,12 +26,13 @@
     "README.md"
   ],
   "scripts": {
-    "build": "vite build --mode readable && vite build --mode minified && vite build --config vite.xahau.config.ts && vite build --config vite.xahau.config.ts --mode xahauname && node -e \"require('node:fs').rmSync('tsconfig.tsbuildinfo',{force:true})\" && tsc -p tsconfig.json"
+    "build": "vite build --mode readable && vite build --mode minified && vite build --config vite.xahau.config.ts && vite build --config vite.xahau.config.ts --mode xahauname && vite build --config vite.xahau.config.ts --mode privy && node -e \"require('node:fs').rmSync('tsconfig.tsbuildinfo',{force:true})\" && tsc -p tsconfig.json"
   },
   "dependencies": {
     "@xahauname/sdk": "0.4.0",
-    "@xrpl-wallet-kit/client": "0.3.4",
-    "@xrpl-wallet-kit/xahau": "0.3.4",
+    "@xrpl-commons/xrpl-connect-privy": "1.1.0-rc.0",
+    "@xrpl-wallet-kit/client": "0.3.5",
+    "@xrpl-wallet-kit/xahau": "0.3.5",
     "buffer": "^6.0.3"
   },
   "devDependencies": {

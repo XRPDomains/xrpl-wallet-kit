@@ -1,6 +1,6 @@
 {
   "name": "@xrpl-wallet-kit/adapter-kyra",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "Opt-in Kyra Wallet hosted popup adapter for XRPL Wallet Kit.",
   "license": "MIT",
@@ -22,7 +22,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@xrpl-wallet-kit/core": "0.3.4",
+    "@xrpl-wallet-kit/core": "0.3.5",
     "@kyrawallet/sdk": "file:../../../vendor/kyrawallet-sdk-0.4.1.tgz"
   },
   "publishConfig": {

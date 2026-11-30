@@ -23,7 +23,7 @@ function minifyStandaloneRuntime(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const name = mode === "xahauname" ? "xahauname" : "xahau";
+  const name = mode === "xahauname" || mode === "privy" ? mode : "xahau";
   return {
     plugins: [minifyStandaloneRuntime()],
     build: {

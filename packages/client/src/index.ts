@@ -20,6 +20,8 @@ import { createXyraAdapter } from "@xrpl-wallet-kit/adapter-xyra";
 import { createJoeyWalletAdapter } from "@xrpl-wallet-kit/adapter-joey-wallet";
 import type { WalletAdapter, WalletAppMetadata, WalletEventHandler, WalletEventName, WalletEvents, WalletManagerConfig } from "@xrpl-wallet-kit/core";
 import { createCrossmarkAdapter } from "@xrpl-wallet-kit/adapter-crossmark";
+import { createClaspAdapter, type ClaspAdapterOptions } from "@xrpl-wallet-kit/adapter-clasp";
+import { createPrivyAdapter, type CreatePrivyAdapterOptions } from "@xrpl-wallet-kit/adapter-privy";
 import { createDropFiAdapter } from "@xrpl-wallet-kit/adapter-dropfi";
 import { createGhostsigAdapter } from "@xrpl-wallet-kit/adapter-ghostsig";
 import type { GhostsigAdapterOptions } from "@xrpl-wallet-kit/adapter-ghostsig";
@@ -42,6 +44,8 @@ export type WalletKitAdapterId =
   | "xaman"
   | "gemwallet"
   | "crossmark"
+  | "clasp"
+  | "privy"
   | "dropfi"
   | "ghostsig"
   | "xrplsnap"
@@ -83,6 +87,8 @@ export interface CreateWalletClientOptions extends Omit<WalletManagerConfig, "ad
   walletConnectSignMessageDestination?: string;
   xamanClientId?: string;
   ghostsig?: GhostsigAdapterOptions;
+  clasp?: Pick<ClaspAdapterOptions, "maxFeeDrops">;
+  privy?: CreatePrivyAdapterOptions;
   /** Optional trusted RPC transport (e.g. a same-origin proxy for browser CORS). */
   xahau?: { request?: XahauRpcRequest };
   wallets?: "all" | WalletKitAdapterId[];
@@ -112,7 +118,7 @@ export function createWalletClient(options: CreateWalletClientOptions): WalletMa
   let manager: WalletManager | undefined;
   const adapters = options.adapters ?? createDefaultAdapters(options, (event) => {
     manager?.emitQr(event.adapterId, event.uri, event.deeplink);
-  }, () => manager?.emitDisconnected("joey-wallet"));
+  }, adapterId => manager?.emitDisconnected(adapterId));
 
   manager = new WalletManager({
     ...withoutKitOnlyOptions(options),
@@ -262,7 +268,7 @@ function resolveToastOptions(options: CreateWalletKitOptions, modalUi: Partial<O
   };
 }
 
-function createDefaultAdapters(options: CreateWalletClientOptions, onQr: (event: { adapterId: string; uri: string; deeplink?: string }) => void, onJoeyDisconnected: () => void): WalletAdapter[] {
+function createDefaultAdapters(options: CreateWalletClientOptions, onQr: (event: { adapterId: string; uri: string; deeplink?: string }) => void, onDisconnected: (adapterId: string) => void): WalletAdapter[] {
   const ids = options.wallets === "all" || !options.wallets ? undefined : new Set<string>(options.wallets);
   const adapters: WalletAdapter[] = [];
   const chainOptions = usesXahau(options) ? { supportedChains: { families: ["xrpl", "xahau"] } } : {};
@@ -274,9 +280,16 @@ function createDefaultAdapters(options: CreateWalletClientOptions, onQr: (event:
   if (shouldInclude(ids, "gemwallet")) adapters.push(createGemWalletAdapter(chainOptions));
   if (shouldInclude(ids, "xyra") && (usesXahau(options) || ids?.has("xyra"))) adapters.push(createXyraAdapter(chainOptions));
   if (shouldInclude(ids, "crossmark")) adapters.push(createCrossmarkAdapter());
+  if (ids?.has("clasp") || (options.clasp && shouldInclude(ids, "clasp"))) adapters.push(createClaspAdapter(options.clasp));
+  if (options.privy && shouldInclude(ids, "privy")) {
+    adapters.push(createPrivyAdapter({ ...options.privy, onDisconnected: () => {
+      onDisconnected("privy");
+      options.privy?.onDisconnected?.();
+    } }));
+  }
   if (shouldInclude(ids, "dropfi")) adapters.push(createDropFiAdapter());
   if (ids?.has("ghostsig")) adapters.push(createGhostsigAdapter(options.ghostsig));
-  if (ids?.has("joey-wallet")) adapters.push(createJoeyWalletAdapter({ onDisconnected: onJoeyDisconnected }));
+  if (ids?.has("joey-wallet")) adapters.push(createJoeyWalletAdapter({ onDisconnected: () => onDisconnected("joey-wallet") }));
   if (shouldInclude(ids, "xrplsnap")) adapters.push(createXrplSnapAdapter());
 
   if (options.walletConnectProjectId && shouldIncludeWalletConnect(ids)) {
@@ -449,6 +462,8 @@ function withoutKitOnlyOptions(options: CreateWalletClientOptions): WalletManage
     walletConnectSignMessageDestination: _walletConnectSignMessageDestination,
     xamanClientId: _xamanClientId,
     ghostsig: _ghostsig,
+    clasp: _clasp,
+    privy: _privy,
     xahau: _xahau,
     wallets: _wallets,
     ui: _ui,

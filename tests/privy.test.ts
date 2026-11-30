@@ -7,17 +7,17 @@ const address = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh";
 const hash = "A".repeat(64);
 const configuration = { appId: "test-app", redirectUri: "https://wallet.example/wallet/privy" };
 
-function setup() {
+function setup(emailOnly = false) {
   const connections: Array<{ network: { id: string; wss: string }; loginMethod?: string; privyWalletId?: string; privyUserId?: string }> = [];
   let loads = 0;
   let signs = 0;
   let submissions = 0;
-  const adapter = new PrivyAdapter(configuration, async () => {
+  const adapter = new PrivyAdapter(emailOnly ? { ...configuration, emailOnly: true } : configuration, async () => {
     loads += 1;
     return {
       on: () => undefined,
       onAuthPrompt: () => () => undefined,
-      getLoginMethods: async () => [{ id: "email", label: "Email" }],
+      getLoginMethods: async () => emailOnly ? [{ id: "google", label: "Google" }, { id: "email", label: "Email" }] : [{ id: "email", label: "Email" }],
       connect: async options => {
         const network = options?.network;
         assert.ok(network && typeof network === "object");
@@ -39,6 +39,15 @@ test("Privy is passive in Node and rejects invalid callback URLs", () => {
   assert.throws(() => createPrivyAdapter({ ...configuration, redirectUri: "/wallet/privy" }), {
     code: WalletKitErrorCode.INVALID_REQUEST
   });
+});
+
+test("Privy email-only mode skips OAuth choices and callback recovery", async () => {
+  assert.equal(createPrivyAdapter({ appId: "fixture", emailOnly: true }).isAvailable(), false);
+  const { adapter, connections, counts } = setup(true);
+  assert.equal(await adapter.canRecoverSession(), false);
+  assert.equal(counts().loads, 0);
+  await adapter.connect({ network: XRPL_MAINNET });
+  assert.equal(connections[0].loginMethod, "email");
 });
 
 test("Privy uses Kit network settings and skips the picker for email-only apps", async () => {

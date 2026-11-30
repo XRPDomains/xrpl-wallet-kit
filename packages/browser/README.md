@@ -13,6 +13,7 @@ The package publishes:
 - `dist/xrpl-wallet-kit.iife.js`
 - `dist/xrpl-wallet-kit.iife.min.js`
 - `dist/xrpl-wallet-kit-xahau.runtime.js` automatically loaded for Xahau operations
+- `dist/xrpl-wallet-kit-privy.runtime.js` automatically loaded when Privy needs its provider
 - `dist/xrpl-wallet-kit-legacy-bridge.js` optional compatibility helper
 
 ## Basic HTML
@@ -43,6 +44,38 @@ The package publishes:
   kit.button.mount("#connect-wallet");
 </script>
 ```
+
+## Clasp and Privy
+
+For email-only Privy, use `privy: { appId: "YOUR_PUBLIC_PRIVY_APP_ID", emailOnly: true }` and include
+`"privy"` in `wallets`. Enable email in the Privy dashboard. The code is entered in the Kit modal,
+and you can omit the callback route and `redirectUri`.
+
+Add the wallet IDs to your existing `wallets` list. Clasp works with its defaults.
+For OAuth, Privy requires a public App ID and a same-origin callback URL.
+
+```js
+const kit = window.XRPLWalletKit.create({
+  network: "mainnet",
+  storage: "localStorage",
+  autoReconnect: true,
+  wallets: ["gemwallet", "crossmark", "clasp", "privy"],
+  privy: {
+    appId: "YOUR_PUBLIC_PRIVY_APP_ID",
+    // clientId: "YOUR_OPTIONAL_PRIVY_CLIENT_ID",
+    redirectUri: new URL("/wallet/privy", window.location.origin).href
+  }
+});
+```
+
+Configure the callback in Privy and serve the same app at that path. On a static
+host, rewrite the path to your app's HTML, preserving the URL and query string.
+Initialize the Kit there with the same configuration so auto-reconnect can
+complete the OAuth return. Clasp opens a popup from the Connect action, so the
+host page must preserve the popup's opener.
+
+For self-hosting, place the matching Privy runtime beside the IIFE. On a CDN,
+use a version-pinned URL and allow its script origin in your CSP.
 
 ## Xahau Runtime
 

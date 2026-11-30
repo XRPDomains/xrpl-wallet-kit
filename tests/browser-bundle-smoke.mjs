@@ -92,6 +92,26 @@ assert.equal(typeof context.Buffer, "function");
 assert.equal(typeof context.XRPLWalletKit, "object");
 assert.equal(typeof context.XRPLWalletKit.create, "function");
 assert.equal(typeof context.XRPLWalletKit.createClient, "function");
+const optedInKit = context.XRPLWalletKit.create({
+  network: "mainnet",
+  wallets: ["gemwallet", "clasp", "privy"],
+  privy: { appId: "fixture-app", clientId: "fixture-client", redirectUri: "https://example.test/wallet/privy" },
+  autoReconnect: true,
+  modal: false
+});
+assert.deepEqual(Array.from(optedInKit.manager.adapters.keys()).sort(), ["clasp", "gemwallet", "privy"]);
+assert.equal(optedInKit.manager.can("signAndSubmit", "clasp"), true);
+assert.equal(optedInKit.manager.can("signAndSubmit", "privy"), true);
+await optedInKit.manager.destroy();
+const claspOnly = context.XRPLWalletKit.createClient({ wallets: ["clasp", "privy"] });
+assert.deepEqual(Array.from(claspOnly.adapters.keys()), ["clasp"]);
+await claspOnly.destroy();
+const emailOnlyClient = context.XRPLWalletKit.createClient({
+  wallets: ["privy"],
+  privy: { appId: "fixture-app", emailOnly: true }
+});
+assert.equal(emailOnlyClient.adapters.has("privy"), true);
+await emailOnlyClient.destroy();
 assert.equal(typeof context.XRPLWalletKit.createJoeyWalletAdapter, "function");
 const joeyKit = context.XRPLWalletKit.createWalletKit({ wallets: ["joey-wallet"], modal: false });
 assert.equal(joeyKit.manager.getWallets()[0].name, "Joey Wallet");

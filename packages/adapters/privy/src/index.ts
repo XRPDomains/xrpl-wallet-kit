@@ -2,20 +2,16 @@ import type { PrivyAdapter as UpstreamPrivyAdapter, PrivyAdapterOptions } from "
 import { BaseWalletAdapter, createWalletError, getNetworkFamily, WalletKitError, WalletKitErrorCode } from "@xrpl-wallet-kit/core";
 import type { ConnectOptions, SignAndSubmitRequest, SignTransactionRequest, WalletCapabilities, WalletInteraction, WalletNetwork, WalletSession } from "@xrpl-wallet-kit/core";
 import { PRIVY_ICON } from "./icon";
+import { loadPrivyProvider } from "./privy-provider";
 
 type PrivyTransaction = Parameters<UpstreamPrivyAdapter["sign"]>[0];
 type PrivyProvider = Pick<UpstreamPrivyAdapter, "on" | "onAuthPrompt" | "getLoginMethods" | "connect" |
   "disconnect" | "serializeReconnectOptions" | "hasPendingConnection" | "sign" | "signAndSubmit">;
 type LoadProvider = (options: PrivyAdapterOptions) => Promise<PrivyProvider>;
 
-const loadPrivyProvider: LoadProvider = async options => {
-  const { PrivyAdapter: Provider } = await import("@xrpl-commons/xrpl-connect-privy");
-  return new Provider(options);
-};
-
-export type CreatePrivyAdapterOptions = Pick<PrivyAdapterOptions, "appId" | "clientId" | "redirectUri"> & {
+export type CreatePrivyAdapterOptions = Pick<PrivyAdapterOptions, "appId" | "clientId"> & {
   onDisconnected?: () => void;
-};
+} & ({ emailOnly: true; redirectUri?: string } | { emailOnly?: false; redirectUri: string });
 
 function resolveNetwork(network?: WalletNetwork) {
   if (!network || getNetworkFamily(network) !== "xrpl" ||
@@ -57,13 +53,8 @@ export class PrivyAdapter extends BaseWalletAdapter {
 
   constructor(private readonly options: CreatePrivyAdapterOptions, private readonly loadProvider = loadPrivyProvider) {
     super();
-    let redirect: URL;
-    try { redirect = new URL(options.redirectUri); } catch { throw this.invalidConfiguration(); }
-    if (!options.appId.trim() || redirect.username || redirect.password ||
-        !["http:", "https:"].includes(redirect.protocol) ||
-        (typeof window !== "undefined" && redirect.origin !== window.location.origin)) {
-      throw this.invalidConfiguration();
-    }
+    if (!options.appId.trim() || (!options.emailOnly && !options.redirectUri)) throw this.invalidConfiguration();
+    if (options.redirectUri !== undefined) this.resolveRedirectUri(options.redirectUri);
     this.metadata = { id: "privy", name: "Privy", type: "embedded" as const, icon: PRIVY_ICON, homepage: "https://privy.io" };
   }
 
@@ -71,8 +62,22 @@ export class PrivyAdapter extends BaseWalletAdapter {
     return new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Privy requires a public App ID and an absolute same-origin callback URL.");
   }
 
+  private resolveRedirectUri(uri = this.options.redirectUri): string {
+    let redirect: URL;
+    try {
+      redirect = uri === undefined && this.options.emailOnly && typeof window !== "undefined"
+        ? new URL(window.location.pathname, window.location.origin)
+        : new URL(uri ?? "");
+    } catch { throw this.invalidConfiguration(); }
+    if (redirect.username || redirect.password || !["http:", "https:"].includes(redirect.protocol) ||
+        (typeof window !== "undefined" && redirect.origin !== window.location.origin)) throw this.invalidConfiguration();
+    return redirect.href;
+  }
+
   private getProvider() {
-    this.provider ??= this.loadProvider(this.options).then(provider => {
+    this.provider ??= this.loadProvider({
+      appId: this.options.appId, clientId: this.options.clientId, redirectUri: this.resolveRedirectUri()
+    }).then(provider => {
       if (this.options.onDisconnected) provider.on("disconnect", this.options.onDisconnected);
       provider.onAuthPrompt(prompt => this.handlePrompt(prompt));
       return provider;
@@ -152,7 +157,8 @@ export class PrivyAdapter extends BaseWalletAdapter {
       if (signal.aborted) throw rejected();
       const available = await provider.getLoginMethods({ signal });
       if (signal.aborted) throw rejected();
-      const methods = available.filter(method => ["email", "google", "twitter", "x"].includes(method.id));
+      const allowed = this.options.emailOnly ? ["email"] : ["email", "google", "twitter", "x"];
+      const methods = available.filter(method => allowed.includes(method.id));
       const loginMethod = methods.length === 1 && methods[0].id === "email" ? "email" : await this.choose(methods);
       if (signal.aborted) throw rejected();
       return this.open(options, { loginMethod });
@@ -207,7 +213,8 @@ export class PrivyAdapter extends BaseWalletAdapter {
   }
 
   async canRecoverSession() {
-    if (typeof window === "undefined" || window.location.pathname !== new URL(this.options.redirectUri).pathname) return false;
+    if (this.options.emailOnly || typeof window === "undefined" ||
+        window.location.pathname !== new URL(this.resolveRedirectUri()).pathname) return false;
     return (await this.getProvider()).hasPendingConnection();
   }
   async recoverSession(options: ConnectOptions) { return this.runConnection(options, () => this.open(options)); }
