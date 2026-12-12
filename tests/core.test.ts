@@ -573,6 +573,7 @@ test("WalletManager recovers pending return sessions once and stores them", asyn
   manager.on("session_restored", (event) => restoredAddresses.push(event.account.address));
 
   const [first, second] = await Promise.all([manager.autoReconnect(), manager.autoReconnect()]);
+  assert.equal(await manager.autoReconnect(), first);
   const stored = JSON.parse(await storage.getItem("session") ?? "{}") as {
     session?: { adapterId?: string; account?: { address?: string } };
   };

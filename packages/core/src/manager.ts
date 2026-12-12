@@ -217,7 +217,9 @@ export class WalletManager extends WalletEventEmitter {
   async autoReconnect(): Promise<WalletSession | null> {
     if (this.destroyed) return null;
     if (!this.config.autoReconnect) return null;
+    if (this.pendingAdapterId) return null;
     if (this.autoReconnectPromise) return this.autoReconnectPromise;
+    if (this.activeSession) return this.activeSession;
     const pending = this.runAutoReconnect(this.lifecycleVersion).finally(() => {
       if (this.autoReconnectPromise === pending) this.autoReconnectPromise = undefined;
     });
@@ -347,7 +349,10 @@ export class WalletManager extends WalletEventEmitter {
             announcedAdapters.add(adapter.metadata.id);
             this.emit("connecting", { adapterId: adapter.metadata.id, recovering: true });
           }
-          const recovery = await this.withTimeout(adapter.recoverSession?.({ network, walletId: adapter.metadata.id }), remaining);
+          const protocol = this.getProtocol(network);
+          const recovery = await this.withTimeout(adapter.recoverSession?.({
+            network, walletId: adapter.metadata.id, protocolContext: protocol ? { protocol, network } : undefined,
+          }), remaining);
           if (version !== this.lifecycleVersion) return null;
           if (recovery.timedOut) {
             timedOut = true;

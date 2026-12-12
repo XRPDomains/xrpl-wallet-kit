@@ -156,23 +156,34 @@ export class XamanAdapter extends BaseWalletAdapter {
     }
   }
 
-  async restoreSession(session: WalletSession) {
-    if (session.account.network && !isLegacyNetwork(session.account.network)) return null;
+  async restoreSession(session: WalletSession, options: ConnectOptions = {}) {
+    const network = options.network ?? session.account.network;
+    const context = network && !isLegacyNetwork(network) ? options.protocolContext : undefined;
+    if (network && (!adapterSupportsNetwork(this, network) ||
+      (!isLegacyNetwork(network) && context?.network.id !== network.id))) return null;
     if (!this.options.auth && !this.options.sdk && this.options.apiKey && XamanBrowserAuth.supported()) {
-      const auth = new XamanBrowserAuth(this.options.apiKey);
+      const auth = new XamanBrowserAuth(this.options.apiKey, undefined,
+        this.options.supportedChains && network ? getProviderHint(network, "xaman") : undefined);
       const result = await auth.restore();
       if (result?.me?.account === session.account.address) {
         this.auth = auth;
         this.sdk = result.sdk ?? this.sdk;
-        return this.createConnectResultFromAuth(result, { network: session.account.network });
+        const restored = await this.createConnectResultFromAuth(result, { network, signal: options.signal });
+        this.protocolContext = context;
+        return restored;
       }
     }
     if (!this.sdk && this.options.apiKey) {
       this.sdk = new Xumm(this.options.apiKey) as unknown as XamanSdkLike;
       this.auth = this.sdk as unknown as XamanPkceAuth;
     }
-    const state = await this.checkXamanState({ network: session.account.network });
+    const state = await this.checkXamanState({ network });
     if (!state?.account?.address || state.account.address !== session.account.address) return null;
+    if (context) {
+      const restored = await this.createConnectResultFromAuth({ sdk: this.sdk, me: { sub: state.account.address } }, { network, signal: options.signal });
+      this.protocolContext = context;
+      return restored;
+    }
     const account = state?.account?.address ? { ...session.account, ...state.account } : session.account;
     return { account, session: { ...session, account }, raw: state?.raw ?? null };
   }
@@ -185,8 +196,15 @@ export class XamanAdapter extends BaseWalletAdapter {
   }
 
   async recoverSession(options: ConnectOptions): Promise<ConnectResult | null> {
-    if (options.network && !isLegacyNetwork(options.network)) return null;
+    const network = options.network;
+    const context = network && !isLegacyNetwork(network) ? options.protocolContext : undefined;
+    if (network && (!adapterSupportsNetwork(this, network) ||
+      (!isLegacyNetwork(network) && context?.network.id !== network.id))) return null;
     if (!await this.canRecoverSession()) return null;
+    if (!this.auth && !this.options.sdk && this.options.apiKey && XamanBrowserAuth.supported()) {
+      this.auth = new XamanBrowserAuth(this.options.apiKey, undefined,
+        this.options.supportedChains && network ? getProviderHint(network, "xaman") : undefined);
+    }
     const version = ++this.connectVersion;
     try {
       const result = await this.withAbort(() => this.authorize(), options.signal);
@@ -198,6 +216,7 @@ export class XamanAdapter extends BaseWalletAdapter {
       const connectResult = await this.createConnectResultFromAuth(result, options);
       if (version !== this.connectVersion) return null;
       this.sdk = result.sdk ?? this.sdk;
+      this.protocolContext = context;
       this.clearPendingRecoveryMarker();
       return connectResult;
     } catch {
@@ -275,7 +294,7 @@ export class XamanAdapter extends BaseWalletAdapter {
       };
       const tx = await prepareProtocolTransaction(context, request, account);
       current();
-      const result = await this.createAndResolvePayload({ txjson: structuredClone(tx), options: { submit: false, force_network: getProviderHint(context.network, "xaman") } }, request);
+      const result = await this.createAndResolvePayload({ txjson: structuredClone(tx), options: { submit: false, force_network: getProviderHint(context.network, "xaman") } }, request, true);
       if (!result?.meta?.signed || !result.response?.hex) throw createWalletError.signRejected(result);
       current();
       if (request.submit !== false) return verifyAndSubmitProtocolTransaction(context, request, account, tx, result.response.hex, current,
@@ -361,6 +380,7 @@ export class XamanAdapter extends BaseWalletAdapter {
       if (!endpoint || !allowed.includes(new URL(endpoint).href)) throw createWalletError.networkNotSupported("Xaman: select the requested network", options.network.id);
     }
     const account = { address: accountAddress, network: options.network, networkType };
+    assertWalletRequestActive(options.signal);
     this.account = account;
 
     return {
@@ -375,7 +395,7 @@ export class XamanAdapter extends BaseWalletAdapter {
     };
   }
 
-  private async createAndResolvePayload(payload: unknown, request: WalletRequestOptions): Promise<XamanPayloadResult | null> {
+  private async createAndResolvePayload(payload: unknown, request: WalletRequestOptions, requireSignedBlob = false): Promise<XamanPayloadResult | null> {
     const sdk = this.requireSdk();
     let subscription: XamanPayloadSubscription | undefined;
     let closed = false;
@@ -411,27 +431,32 @@ export class XamanAdapter extends BaseWalletAdapter {
         fetching ??= Promise.resolve().then(() => sdk.payload.get(uuid)).finally(() => { fetching = undefined; });
         return fetching;
       };
-      const reconciled = new Promise<XamanPayloadResult | null>(resolve => {
+      const result = await new Promise<XamanPayloadResult | null>(resolve => {
+        let polling = false;
         const poll = async () => {
-          if (closed || signal.aborted) return;
+          if (closed || signal.aborted || polling) return;
+          polling = true;
+          clearTimeout(pollTimer);
           try {
             const result = await fetch();
             if (closed || signal.aborted) return;
-            if (result?.meta?.signed === true || result?.meta?.resolved === true || result?.meta?.expired || result?.meta?.cancelled) {
+            const meta = result?.meta;
+            if (meta?.expired || meta?.cancelled || (meta?.resolved && meta.signed === false) ||
+              (meta?.signed === true && (!requireSignedBlob || result?.response?.hex)) ||
+              (meta?.resolved && !requireSignedBlob)) {
               resolve(result);
               return;
             }
           } catch {
             // A failed status read is not evidence of rejection or permission to retry signing.
+          } finally {
+            polling = false;
           }
           if (!closed && !signal.aborted) pollTimer = setTimeout(poll, XAMAN_PAYLOAD_POLL_INTERVAL_MS);
         };
         pollTimer = setTimeout(poll, XAMAN_PAYLOAD_POLL_INTERVAL_MS);
+        void subscription?.resolved?.then(poll, poll);
       });
-      const result = await Promise.race([
-        Promise.resolve(subscription.resolved).then(() => { assertWalletRequestActive(signal); return closed ? null : fetch(); }),
-        reconciled
-      ]);
       assertWalletRequestActive(signal);
       if (result?.meta?.expired) throw new WalletKitError(WalletKitErrorCode.REQUEST_EXPIRED, "Xaman request expired.");
       if (result?.meta?.cancelled) throw createWalletError.signRejected(result);
