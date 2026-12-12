@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- Update the Privy integration to provider 1.1.0.
+- Restore Xaman sessions on Xahau and handle signed transaction blobs that arrive after approval.
+
 ## 0.3.5
 
 - Enable Clasp and Privy by wallet ID in the browser bundle.

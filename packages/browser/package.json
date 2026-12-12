@@ -1,6 +1,6 @@
 {
   "name": "@xrpl-wallet-kit/browser",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Browser-ready XRPL Wallet Kit bundle for vanilla JavaScript and legacy HTML sites.",
   "license": "MIT",
   "type": "module",
@@ -31,8 +31,8 @@
   "dependencies": {
     "@xahauname/sdk": "0.4.0",
     "@xrpl-commons/xrpl-connect-privy": "1.1.0",
-    "@xrpl-wallet-kit/client": "0.3.5",
-    "@xrpl-wallet-kit/xahau": "0.3.5",
+    "@xrpl-wallet-kit/client": "0.3.6",
+    "@xrpl-wallet-kit/xahau": "0.3.6",
     "buffer": "^6.0.3"
   },
   "devDependencies": {
