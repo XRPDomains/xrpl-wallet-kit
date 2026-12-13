@@ -16,14 +16,14 @@ function deferred() {
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-function fixture() {
+function fixture(feeStrategy?: "base" | "open-ledger") {
   const wallet = Wallet.generate();
   const account = { address: wallet.address, publicKey: wallet.publicKey };
   const policy = { maxFeeDrops: "100" };
   const calls: string[] = [];
-  const state = { index: 100, networkId: 21338, fee: "10", queued: false, lostResponse: false,
+  const state = { index: 100, networkId: 21338, fee: "10", openFee: undefined as string | undefined, queued: false, lostResponse: false,
     onRead: undefined as undefined | ((method: string) => Promise<void> | void) };
-  const protocol = createXahauProtocol({ request: async (_network, method, params) => {
+  const protocol = createXahauProtocol({ feeStrategy, request: async (_network, method, params) => {
     calls.push(method);
     await state.onRead?.(method);
     if (method === "server_info") return { info: { network_id: state.networkId, validated_ledger: { seq: state.index, age: 1 } } };
@@ -35,7 +35,7 @@ function fixture() {
     }
     if (method === "fee") {
       assert.equal(protocol.decode(String(params.tx_blob)).Fee, "0");
-      return { drops: { base_fee: state.fee, open_ledger_fee: state.fee } };
+      return { drops: { base_fee: state.fee, open_ledger_fee: state.openFee ?? state.fee } };
     }
     if (method === "submit") {
       if (state.lostResponse) throw new Error("Dropped submit response");
@@ -77,6 +77,34 @@ test("Xahau parallelizes independent reads and uses seven RPCs before the separa
   f.state.onRead = undefined;
   await f.protocol.submit(result.txBlob, XAHAU_TESTNET, f.policy);
   assert.deepEqual(f.calls, ["server_info", "submit"]);
+});
+
+test("Xahau base strategy keeps the Hook-aware fee through signed revalidation", async () => {
+  for (const strategy of ["base", "open-ledger", undefined] as const) {
+    const f = fixture(strategy);
+    f.state.fee = "331181";
+    f.state.openFee = "166906169";
+    f.policy.maxFeeDrops = "1000000";
+    if (strategy !== "base") {
+      await assert.rejects(f.prepare(), /maxFeeDrops/);
+      assert.equal(f.calls.includes("submit"), false);
+      continue;
+    }
+    const prepared = await f.prepare();
+    assert.equal(prepared.Fee, "331181");
+    const explicit = { ...prepared, Fee: "400000" };
+    assert.equal((await f.protocol.prepare(explicit, f.account, XAHAU_TESTNET, f.policy)).Fee, "400000");
+    await assert.rejects(f.protocol.prepare({ ...prepared, Fee: "331180" }, f.account, XAHAU_TESTNET, f.policy), /maxFeeDrops/);
+    await assert.rejects(f.protocol.prepare({ ...prepared, Fee: "1000001" }, f.account, XAHAU_TESTNET, f.policy), /maxFeeDrops/);
+    for (const tx of [prepared, explicit]) {
+      const result = await f.protocol.verifyAndSubmit!(f.sign(tx), tx, f.account, XAHAU_TESTNET, f.policy, () => {});
+      assert.equal(result.status, "submitted");
+      assert.deepEqual(result.raw, {
+        engine_result: "tesSUCCESS", firstLedgerSequence: f.state.index, lastLedgerSequence: tx.LastLedgerSequence,
+      });
+      assert.equal(f.protocol.decode(result.txBlob).Fee, tx.Fee);
+    }
+  }
 });
 
 test("Xahau combined submission rejects stale queue/fee/expiry, switched sessions and tampered intent", async () => {

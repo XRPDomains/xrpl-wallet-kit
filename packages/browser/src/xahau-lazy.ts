@@ -1,6 +1,6 @@
 import { WalletKitError, WalletKitErrorCode } from "@xrpl-wallet-kit/core";
 import { createXahauProtocolLoader } from "@xrpl-wallet-kit/xahau/loader";
-import type { XahauRpcRequest } from "@xrpl-wallet-kit/xahau";
+import type { XahauProtocolOptions } from "@xrpl-wallet-kit/xahau";
 export { XAHAU_MAINNET, XAHAU_TESTNET, XAHAU_NETWORKS } from "@xrpl-wallet-kit/xahau/loader";
 
 declare const __XWK_BROWSER_VERSION__: string;
@@ -8,7 +8,7 @@ const scriptSource = typeof document !== "undefined" ? (document.currentScript a
 const runtimeUrl = scriptSource ? new URL("xrpl-wallet-kit-xahau.runtime.js", scriptSource) : undefined;
 
 /** IIFE-only loader; ESM consumers continue using the normal client lazy chunk. */
-export function createLazyXahauProtocol(options: { readonly request?: XahauRpcRequest } = {}) {
+export function createLazyXahauProtocol(options: XahauProtocolOptions = {}) {
   return createXahauProtocolLoader(options, async () => {
     if (!runtimeUrl || !["https:", "http:"].includes(runtimeUrl.protocol)) {
       throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Load the browser bundle from a script URL to use Xahau.");

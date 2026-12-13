@@ -1,5 +1,15 @@
 # @xrpl-wallet-kit/xahau
 
+`createXahauProtocol({ feeStrategy: "base" })` uses the transaction-aware
+`base_fee` quote, including applicable Hook costs. The default `"open-ledger"`
+also requires the open-ledger fee when it is higher. The client and browser
+bundle accept this setting under `xahau.feeStrategy`.
+
+An explicit `txJson.Fee` in drops is preserved when it meets the selected minimum
+and the application's `maxFeeDrops` ceiling. Both checks run again after signing.
+A base-fee submission can remain queued or expire during congestion. Track the
+returned hash for a validated outcome.
+
 Xahau protocol runtime, available from v0.2.0. Core/UI/adapters do not import this
 package. Core/selective consumers keep Xahau as an explicit dependency.
 The all-in-one client installs it automatically and registers a lazy runtime

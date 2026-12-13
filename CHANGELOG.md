@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- Add an opt-in base fee strategy for Xahau and preserve explicit fees through signed transaction revalidation.
+- Include the ledger window when returning Xahau submission results.
+
 ## 0.3.6
 
 - Update the Privy integration to provider 1.1.0.

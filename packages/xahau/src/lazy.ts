@@ -1,6 +1,6 @@
 import { createXahauProtocolLoader } from "./lazy-loader";
 import type { WalletProtocol } from "@xrpl-wallet-kit/core";
-import type { XahauRpcRequest } from "./index";
+import type { XahauProtocolOptions } from "./index";
 export { XAHAU_MAINNET, XAHAU_TESTNET, XAHAU_NETWORKS } from "./networks";
 
 /**
@@ -8,6 +8,6 @@ export { XAHAU_MAINNET, XAHAU_TESTNET, XAHAU_NETWORKS } from "./networks";
  * verify/encode/decode are synchronous and require a completed runtime load via
  * prepare/submit/lookupTransaction. Adapters should always await prepare first.
  */
-export function createLazyXahauProtocol(options: { readonly request?: XahauRpcRequest } = {}): WalletProtocol {
+export function createLazyXahauProtocol(options: XahauProtocolOptions = {}): WalletProtocol {
   return createXahauProtocolLoader(options, () => import("./index"));
 }

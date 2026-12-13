@@ -15,7 +15,7 @@ export * from "@xrpl-wallet-kit/ui";
 import { WalletManager, DEFAULT_XRPL_NETWORKS } from "@xrpl-wallet-kit/core";
 import { resolveClientStorage } from "./storage";
 import { createLazyXahauProtocol, XAHAU_NETWORKS } from "@xrpl-wallet-kit/xahau/lazy";
-import type { XahauRpcRequest } from "@xrpl-wallet-kit/xahau";
+import type { XahauProtocolOptions } from "@xrpl-wallet-kit/xahau";
 import { createXyraAdapter } from "@xrpl-wallet-kit/adapter-xyra";
 import { createJoeyWalletAdapter } from "@xrpl-wallet-kit/adapter-joey-wallet";
 import type { WalletAdapter, WalletAppMetadata, WalletEventHandler, WalletEventName, WalletEvents, WalletManagerConfig } from "@xrpl-wallet-kit/core";
@@ -90,7 +90,7 @@ export interface CreateWalletClientOptions extends Omit<WalletManagerConfig, "ad
   clasp?: Pick<ClaspAdapterOptions, "maxFeeDrops">;
   privy?: CreatePrivyAdapterOptions;
   /** Optional trusted RPC transport (e.g. a same-origin proxy for browser CORS). */
-  xahau?: { request?: XahauRpcRequest };
+  xahau?: XahauProtocolOptions;
   wallets?: "all" | WalletKitAdapterId[];
   ui?: WalletKitUiConfig;
 }

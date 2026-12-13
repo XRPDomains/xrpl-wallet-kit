@@ -1,11 +1,11 @@
 import { WalletKitError, WalletKitErrorCode } from "@xrpl-wallet-kit/core";
 import type { WalletProtocol } from "@xrpl-wallet-kit/core";
-import type { XahauRpcRequest } from "./index";
+import type { XahauProtocolOptions } from "./index";
 import { XAHAU_NETWORKS, XAHAU_TRANSACTION_TYPES } from "./networks";
 export { XAHAU_MAINNET, XAHAU_TESTNET, XAHAU_NETWORKS } from "./networks";
 
-export function createXahauProtocolLoader(options: { readonly request?: XahauRpcRequest },
-  loadModule: () => Promise<{ createXahauProtocol: (options: { readonly request?: XahauRpcRequest }) => WalletProtocol }>): WalletProtocol {
+export function createXahauProtocolLoader(options: XahauProtocolOptions,
+  loadModule: () => Promise<{ createXahauProtocol: (options: XahauProtocolOptions) => WalletProtocol }>): WalletProtocol {
   let runtime: WalletProtocol | undefined;
   let loading: Promise<WalletProtocol> | undefined;
   const load = () => loading ??= loadModule().then(module => {

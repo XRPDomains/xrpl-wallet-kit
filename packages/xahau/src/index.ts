@@ -42,7 +42,14 @@ export async function requestXahauRpc(network: WalletNetwork, method: string, pa
   }
 }
 
-export function createXahauProtocol(options: { readonly request?: XahauRpcRequest } = {}): WalletProtocol {
+export interface XahauProtocolOptions {
+  readonly request?: XahauRpcRequest;
+  readonly feeStrategy?: "base" | "open-ledger";
+}
+
+export function createXahauProtocol(options: XahauProtocolOptions = {}): WalletProtocol {
+  const feeStrategy = options.feeStrategy ?? "open-ledger";
+  if (feeStrategy !== "base" && feeStrategy !== "open-ledger") throw invalid("Unknown Xahau fee strategy");
   const definitions = new XrplDefinitions(structuredClone(definitionsData));
   const request = options.request ?? requestXahauRpc;
   const types = XAHAU_TRANSACTION_TYPES;
@@ -132,8 +139,12 @@ export function createXahauProtocol(options: { readonly request?: XahauRpcReques
     const fee = knownFee ?? await request(network, "fee", feeParams(), policy.signal);
     assertWalletRequestActive(policy.signal);
     const values = plain(fee.drops) ? fee.drops : {};
-    if (!drops(values.base_fee) || !drops(values.open_ledger_fee)) throw invalid("Transaction-aware fee response required");
-    const required = BigInt(values.base_fee) > BigInt(values.open_ledger_fee) ? values.base_fee : values.open_ledger_fee;
+    if (!drops(values.base_fee)) throw invalid("Transaction-aware fee response required");
+    let required = values.base_fee;
+    if (feeStrategy === "open-ledger") {
+      if (!drops(values.open_ledger_fee)) throw invalid("Transaction-aware open ledger fee required");
+      if (BigInt(values.open_ledger_fee) > BigInt(required)) required = values.open_ledger_fee;
+    }
     tx.Fee ??= required;
     if (!drops(tx.Fee) || BigInt(tx.Fee) < BigInt(required) || BigInt(tx.Fee) > BigInt(policy.maxFeeDrops)) throw invalid("Prepared fee is invalid, below estimate, or exceeds maxFeeDrops");
     strict(tx);
@@ -157,7 +168,9 @@ export function createXahauProtocol(options: { readonly request?: XahauRpcReques
         details: { hash: txHash, engineResult: code, submissionRejected: rejected, final, outcomeUnknown, raw: result }
       });
     }
-    return { hash: txHash, txBlob: blob, signed: true, status: "submitted", raw: result };
+    return { hash: txHash, txBlob: blob, signed: true, status: "submitted", raw: {
+      ...result, firstLedgerSequence: index, lastLedgerSequence: tx.LastLedgerSequence,
+    } };
   }
   const protocol: WalletProtocol = {
     family: "xahau", networks: XAHAU_NETWORKS, transactionTypes: types, encode: enc, decode: dec,
