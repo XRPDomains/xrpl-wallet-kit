@@ -4,6 +4,8 @@
 `base_fee` quote, including applicable Hook costs. The default `"open-ledger"`
 also requires the open-ledger fee when it is higher. The client and browser
 bundle accept this setting under `xahau.feeStrategy`.
+Pass `feeStrategy` to `signTransaction()` or `signAndSubmit()` to override
+that setting for one request. `maxFeeDrops` still applies.
 
 An explicit `txJson.Fee` in drops is preserved when it meets the selected minimum
 and the application's `maxFeeDrops` ceiling. Both checks run again after signing.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Wallet } from "xrpl";
 import { createXahauProtocol, XAHAU_TESTNET } from "../packages/xahau/src/index";
-import { WalletManager, MemoryWalletStorage, verifyAndSubmitProtocolTransaction } from "../packages/core/src/index";
+import { WalletManager, MemoryWalletStorage, verifyAndSubmitProtocolTransaction } from "@xrpl-wallet-kit/core";
 import { createXahauProtocolLoader } from "../packages/xahau/src/lazy-loader";
 import { GemWalletAdapter } from "../packages/adapters/gemwallet/src/index";
 import { XamanAdapter, type XamanSdkLike } from "../packages/adapters/xaman/src/index";
@@ -210,7 +210,18 @@ test("real managers and all four Xahau adapters reach the combined seven-RPC sig
       try {
         await manager.connect(adapter.metadata.id);
         f.calls.length = 0;
-        const result = await manager.signAndSubmit({ txJson: { TransactionType: "Payment", Destination: Wallet.generate().address, Amount: "1" } });
+        f.state.openFee = "101";
+        const txJson = { TransactionType: "Payment", Destination: Wallet.generate().address, Amount: "1", Fee: "12" };
+        await assert.rejects(manager.signAndSubmit({ txJson, feeStrategy: "open-ledger", maxFeeDrops: "200" }), (error: unknown) => {
+          const details = (error as { details?: Record<string, unknown> }).details;
+          return details?.requiredFeeDrops === "101" && details.maxFeeDrops === "100";
+        });
+        assert.deepEqual(f.calls, ["server_info", "account_info", "fee"], name);
+        f.calls.length = 0;
+        const request: { txJson: typeof txJson; feeStrategy: "base" | "open-ledger" } = { txJson, feeStrategy: "base" };
+        const submitting = manager.signAndSubmit(request);
+        request.feeStrategy = "open-ledger";
+        const result = await submitting;
         assert.equal(result.status, "submitted", name);
         assert.deepEqual(f.calls, ["server_info", "account_info", "fee", "server_info", "account_info", "fee", "submit"], name);
       } finally { await manager.disconnect(); manager.destroy(); }

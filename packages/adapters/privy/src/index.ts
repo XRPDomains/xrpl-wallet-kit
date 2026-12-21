@@ -29,6 +29,38 @@ function loginIcon(url?: string) {
   return "data:image/svg+xml;base64," + btoa(Array.from(svg, byte => String.fromCharCode(byte)).join(""));
 }
 
+function readableMemoHex(value: unknown): string {
+  if (typeof value !== "string" || !/^(?:[0-9a-f]{2})+$/i.test(value)) return JSON.stringify(value);
+  try {
+    const bytes = Uint8Array.from(value.match(/../g)!, pair => Number.parseInt(pair, 16));
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    if (text.trim() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(text.replace(/[\n\r\t]/g, ""))) return text;
+  } catch {
+    // Keep the original hex for binary memos.
+  }
+  return "0x" + value;
+}
+
+export function displayPrivyMemos(value: string): string {
+  try {
+    const entries: unknown = JSON.parse(value);
+    if (!Array.isArray(entries) || !entries.length) return value;
+    const labels = { MemoType: "Type", MemoFormat: "Format", MemoData: "Data" };
+    const memos = entries.map((entry: unknown) => {
+      if (!entry || typeof entry !== "object" || Object.keys(entry).length !== 1 || !("Memo" in entry)) return null;
+      const memo = entry.Memo;
+      if (!memo || typeof memo !== "object" || Array.isArray(memo)) return null;
+      const fields = Object.entries(memo);
+      if (!fields.length || fields.some(([key]) => !Object.prototype.hasOwnProperty.call(labels, key))) return null;
+      return fields.map(([key, hex]) => labels[key as keyof typeof labels] + " · " + readableMemoHex(hex)).join("\n");
+    });
+    if (memos.some(memo => memo === null)) return value;
+    return memos.map((memo, index) => (index + 1) + ". " + memo).join("\n\n");
+  } catch {
+    return value;
+  }
+}
+
 function rejected() {
   return new WalletKitError(WalletKitErrorCode.REQUEST_CANCELLED, "Privy interaction cancelled.");
 }
@@ -116,7 +148,8 @@ export class PrivyAdapter extends BaseWalletAdapter {
       title: prompt.title, description: prompt.description, fields: prompt.fields,
       submitLabel: prompt.submitLabel, submit: prompt.submit,
       secondaryAction: prompt.secondaryAction,
-      details: prompt.review?.details,
+      details: prompt.review?.details.map(detail => detail.name === "Memos"
+        ? { ...detail, value: displayPrivyMemos(detail.value) } : detail),
       cancel: prompt.cancel
     });
   }
@@ -161,27 +194,36 @@ export class PrivyAdapter extends BaseWalletAdapter {
       const methods = available.filter(method => allowed.includes(method.id));
       const loginMethod = methods.length === 1 && methods[0].id === "email" ? "email" : await this.choose(methods);
       if (signal.aborted) throw rejected();
-      return this.open(options, { loginMethod });
+      return this.open({ ...options, signal }, { loginMethod });
     });
   }
 
   private async runConnection<T>(options: ConnectOptions, operation: (signal: AbortSignal) => Promise<T>) {
     if (options.signal?.aborted) throw rejected();
-    if (this.connection) throw new WalletKitError(WalletKitErrorCode.ALREADY_CONNECTED, "A Privy connection is already pending.");
+    if (this.connection?.signal.aborted) await this.teardown;
+    if (options.signal?.aborted) throw rejected();
+    if (this.connection && !this.connection.signal.aborted) throw new WalletKitError(WalletKitErrorCode.ALREADY_CONNECTED, "A Privy connection is already pending.");
     const controller = new AbortController();
     this.connection = controller;
+    let rejectOnAbort!: (error: Error) => void;
+    const cancellation = new Promise<never>((_, reject) => { rejectOnAbort = reject; });
+    const onAbort = () => rejectOnAbort(rejected());
+    controller.signal.addEventListener("abort", onAbort, { once: true });
     const cancel = () => { void this.cancelPendingConnection().catch(() => undefined); };
     options.signal?.addEventListener("abort", cancel, { once: true });
     try {
-      await this.teardown;
-      if (controller.signal.aborted) throw rejected();
-      const result = await operation(controller.signal);
+      const result = await Promise.race([cancellation, (async () => {
+        await this.teardown;
+        if (controller.signal.aborted) throw rejected();
+        return operation(controller.signal);
+      })()]);
       if (controller.signal.aborted) throw rejected();
       return result;
     } catch (error) {
       throw this.connectionPromptError ?? error;
     } finally {
-      this.connectionPromptError = undefined;
+      controller.signal.removeEventListener("abort", onAbort);
+      if (this.connection === controller) this.connectionPromptError = undefined;
       options.signal?.removeEventListener("abort", cancel);
       if (this.connection === controller) this.connection = undefined;
     }
@@ -206,7 +248,7 @@ export class PrivyAdapter extends BaseWalletAdapter {
   async restoreSession(session: WalletSession, options?: ConnectOptions) {
     const { privyWalletId, privyUserId } = session.metadata ?? {};
     if (!options || typeof privyWalletId !== "string" || typeof privyUserId !== "string") return null;
-    const result = await this.runConnection(options, () => this.open(options, { privyWalletId, privyUserId }, true));
+    const result = await this.runConnection(options, signal => this.open({ ...options, signal }, { privyWalletId, privyUserId }, true));
     if (result.account.address === session.account.address) return result;
     await this.disconnect();
     return null;
@@ -217,7 +259,7 @@ export class PrivyAdapter extends BaseWalletAdapter {
         window.location.pathname !== new URL(this.resolveRedirectUri()).pathname) return false;
     return (await this.getProvider()).hasPendingConnection();
   }
-  async recoverSession(options: ConnectOptions) { return this.runConnection(options, () => this.open(options)); }
+  async recoverSession(options: ConnectOptions) { return this.runConnection(options, signal => this.open({ ...options, signal })); }
 
   async cancelPendingConnection() {
     if (this.connection) await this.disconnect();

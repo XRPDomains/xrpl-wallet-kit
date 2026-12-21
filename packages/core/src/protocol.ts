@@ -1,7 +1,7 @@
 import { WalletKitError, WalletKitErrorCode } from "./errors";
-import type { SignTransactionRequest, TransactionPayload, TxResult, WalletAccount, WalletNetwork } from "./types";
+import type { SignTransactionRequest, TransactionPayload, TxResult, WalletAccount, WalletFeeStrategy, WalletNetwork } from "./types";
 
-export interface WalletProtocolOptions { readonly maxFeeDrops?: string; readonly signal?: AbortSignal; }
+export interface WalletProtocolOptions { readonly maxFeeDrops?: string; readonly feeStrategy?: WalletFeeStrategy; readonly signal?: AbortSignal; }
 export interface WalletProtocol {
   readonly family: string;
   readonly networks: readonly WalletNetwork[];
@@ -20,7 +20,9 @@ export interface WalletProtocolContext { readonly protocol: WalletProtocol; read
 
 export async function prepareProtocolTransaction(context: WalletProtocolContext, request: SignTransactionRequest, account: WalletAccount) {
   if (request.walletPayload !== undefined) throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Chain-aware signing accepts txJson only, not walletPayload.");
-  return context.protocol.prepare(structuredClone(request.txJson), account, context.network, { maxFeeDrops: request.maxFeeDrops, signal: request.signal });
+  return context.protocol.prepare(structuredClone(request.txJson), account, context.network, {
+    maxFeeDrops: request.maxFeeDrops, feeStrategy: request.feeStrategy, signal: request.signal
+  });
 }
 
 /** Permit only bounded changes to a kit-autofilled expiry, never other signed fields. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PrivyAdapter, createPrivyAdapter } from "../packages/adapters/privy/src/index";
+import { PrivyAdapter, createPrivyAdapter, displayPrivyMemos } from "../packages/adapters/privy/src/index";
 import { XRPL_MAINNET, XRPL_TESTNET, XRPL_DEVNET, WalletKitErrorCode } from "../packages/core/src/index";
 
 const address = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh";
@@ -80,4 +80,52 @@ test("Privy rejects malformed request fee limits", async () => {
   const { adapter } = setup();
   const txJson = { TransactionType: "Payment" as const, Account: address, Destination: address, Amount: "1" };
   await assert.rejects(adapter.signTransaction({ txJson, maxFeeDrops: "0" }), { code: WalletKitErrorCode.INVALID_REQUEST });
+});
+
+test("aborting a Privy restore releases an unresolved connection for interactive retry", async () => {
+  let started!: () => void;
+  const restoring = new Promise<void>(resolve => { started = resolve; });
+  let finishRestore!: () => void;
+  const lateRestore = new Promise<void>(resolve => { finishRestore = resolve; });
+  let connections = 0;
+  const adapter = new PrivyAdapter(configuration, async () => ({
+    on: () => undefined,
+    onAuthPrompt: () => () => undefined,
+    getLoginMethods: async () => [{ id: "email", label: "Email" }],
+    connect: async options => {
+      const network = options?.network;
+      assert.ok(network && typeof network === "object");
+      connections++;
+      if (options?.privyWalletId) {
+        started();
+        await lateRestore;
+      }
+      return { address, publicKey: "test-key", network };
+    },
+    disconnect: async () => undefined,
+    serializeReconnectOptions: () => ({ privyWalletId: "wallet", privyUserId: "user" }),
+    hasPendingConnection: () => false,
+    sign: async () => ({ tx_blob: "DEADBEEF", hash }),
+    signAndSubmit: async () => ({ hash })
+  }));
+  const first = await adapter.connect({ network: XRPL_MAINNET });
+  const controller = new AbortController();
+  const restore = adapter.restoreSession(first.session, { network: XRPL_MAINNET, signal: controller.signal });
+  await restoring;
+  controller.abort();
+  const retry = adapter.connect({ network: XRPL_MAINNET });
+  await assert.rejects(restore, { code: WalletKitErrorCode.REQUEST_CANCELLED });
+  assert.equal((await retry).account.address, address);
+  finishRestore();
+  assert.equal(connections, 3);
+});
+
+test("Privy review renders readable memo data and preserves binary or unfamiliar fields", () => {
+  const memos = JSON.stringify([
+    { Memo: { MemoType: "74657874", MemoData: "68656C6C6F" } },
+    { Memo: { MemoData: "FF00" } }
+  ]);
+  assert.equal(displayPrivyMemos(memos), "1. Type · text\nData · hello\n\n2. Data · 0xFF00");
+  const unfamiliar = JSON.stringify([{ Memo: { Other: "AB" } }]);
+  assert.equal(displayPrivyMemos(unfamiliar), unfamiliar);
 });

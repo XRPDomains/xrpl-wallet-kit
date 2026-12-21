@@ -7,7 +7,7 @@ export const enUSMessages: WalletUiMessages = {
     codeHint: "Check your email for the code.",
     chooseMethod: "Choose a sign-in method", emailTitle: "Sign in with email", email: "Email address", sendCode: "Send code",
     codeTitle: "Enter confirmation code", code: "Verification code", verifyCode: "Verify code", resendCode: "Resend code",
-    reviewTitle: "Review transaction", approve: "Approve"
+    reviewTitle: "Review transaction", approve: "Approve", technicalDetails: "Technical details", cancelReview: "Cancel"
   },
   connectWallet: "Connect Wallet",
   connect: "Connect",

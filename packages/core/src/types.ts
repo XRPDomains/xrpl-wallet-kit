@@ -219,8 +219,12 @@ export interface AuthenticateResult {
   raw?: unknown;
 }
 
+export type WalletFeeStrategy = "base" | "open-ledger";
+
 export interface SignAndSubmitRequest<TTransaction extends TransactionPayload = TransactionPayload> extends WalletRequestOptions {
   maxFeeDrops?: string;
+  /** Overrides the Xahau protocol's fee strategy for this request. */
+  feeStrategy?: WalletFeeStrategy;
   txJson: TTransaction;
   methodHint?: "payment" | "createNFTOffer" | "acceptNFTOffer" | "cancelNFTOffer" | "burnNFT" | "trustSet" | "setTrustline" | "generic";
   walletPayload?: unknown;
@@ -230,6 +234,8 @@ export interface SignAndSubmitRequest<TTransaction extends TransactionPayload = 
 
 export interface SignTransactionRequest<TTransaction extends TransactionPayload = TransactionPayload> extends WalletRequestOptions {
   maxFeeDrops?: string;
+  /** Overrides the Xahau protocol's fee strategy for this request. */
+  feeStrategy?: WalletFeeStrategy;
   txJson: TTransaction;
   methodHint?: SignAndSubmitRequest["methodHint"];
   walletPayload?: unknown;

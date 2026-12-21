@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8
+
+- Restore saved Privy sessions when returning to a tab and reuse an in-flight restore when connecting.
+- Keep Privy transaction approval actions visible while scrolling, display readable memos, and group technical fields.
+- Override the Xahau fee strategy per signing request while preserving explicit fees and the configured ceiling.
+
 ## 0.3.7
 
 - Add an opt-in base fee strategy for Xahau and preserve explicit fees through signed transaction revalidation.

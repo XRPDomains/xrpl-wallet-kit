@@ -30,6 +30,7 @@ import { createPrivyAdapter } from "@xrpl-wallet-kit/adapter-privy";
 const kit = createWalletKit({
   network: "testnet",
   autoReconnect: true,
+  storage: "localStorage",
   adapters: [createPrivyAdapter({
     appId: import.meta.env.VITE_PRIVY_APP_ID,
     clientId: import.meta.env.VITE_PRIVY_CLIENT_ID || undefined,
@@ -53,6 +54,10 @@ const manager = new WalletManager({ network: "testnet", adapters: [adapter] });
 ```
 
 :::
+
+Enable `autoReconnect` and use persistent storage to restore an existing Privy
+session across tabs on the same origin and network. Privy must still verify the
+saved wallet and user. If the session expired, sign in again.
 
 Use the Kit button or modal to initiate login. Passing `adapters` to the Client replaces its built-in adapter list.
 

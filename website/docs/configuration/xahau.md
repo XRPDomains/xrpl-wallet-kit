@@ -47,6 +47,64 @@ recommended default. Non-XRPL signing requires a positive fee ceiling. Global
 and request-level ceilings combine using the lowest limit; disabling application
 preflight does not bypass the protocol fee cap.
 
+## Fee strategy
+
+Starting in **0.3.7**, the client and IIFE accept `xahau.feeStrategy`.
+With direct protocol registration, pass `feeStrategy` to
+`createXahauProtocol()` instead.
+
+| Strategy | Transaction fee minimum |
+|---|---|
+| `"open-ledger"` (default) | The higher of the transaction's `base_fee` and `open_ledger_fee`. |
+| `"base"` | The transaction's `base_fee` from the RPC `fee` quote with `tx_blob`, including applicable Hook costs. |
+
+For example, a dApp such as XahauName can opt into the base fee and set a
+1 XAH ceiling:
+
+```ts
+const kit = createWalletKit({
+  network: "xahau-testnet",
+  preflight: { maxFeeDrops: "1000000" },
+  xahau: { feeStrategy: "base" },
+});
+```
+
+Omit `txJson.Fee` to let the Kit fill the fee. Set it to a string in drops to
+propose an exact fee. For a base quote of `331181` drops (0.331181 XAH), a
+caller-supplied `Fee: "400000"` is preserved under the 1 XAH ceiling. A fee
+below the selected minimum or above the ceiling is rejected. The Kit uses
+the same strategy to recheck the signed fee and ledger deadline before
+submission. If the open-ledger quote is `166906169` drops, the default
+strategy rejects that same transaction before signing.
+
+Starting in **0.3.8**, to override the app strategy for one transaction, pass `feeStrategy` to
+`signTransaction()` or `signAndSubmit()`:
+
+```ts
+await kit.signAndSubmit({
+  txJson: { TransactionType: "Payment", Destination: "<recipient_address>", Amount: "1" },
+  feeStrategy: "open-ledger",
+  maxFeeDrops: "500000",
+});
+```
+
+The override applies through preparation and signed-transaction verification.
+
+The request can lower the app's fee ceiling. If the quote exceeds the effective
+ceiling, the error reports the minimum and the ceiling in drops. To change
+strategy or fee after signing, check the original hash if it was submitted,
+then ask the user to approve a new request.
+
+For Xahau submissions, show the RPC response from `result.raw.engine_result`
+and track the transaction using `result.hash`. Both `tesSUCCESS` at submission
+and `terQUEUED` require a lookup by hash to learn the validated result.
+If submission throws with `details.outcomeUnknown`, keep `details.hash` and
+check the ledger before retrying. The submit response includes
+`result.raw.lastLedgerSequence` for tracking the expiry window.
+Under congestion a base-fee transaction can wait or expire. Keep the hash,
+distinguish an unknown outcome from a proven expiry, and check the ledger
+before asking the user to sign again.
+
 ## Wallets
 
 | Adapter | Client setup on Xahau | Notes |

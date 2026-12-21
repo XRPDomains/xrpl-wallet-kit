@@ -121,7 +121,7 @@ interface CreateWalletClientOptions extends Omit<WalletManagerConfig, "adapters"
   protocols?: readonly WalletProtocol[];
   preflight?: TransactionPreflightPolicy;
   ghostsig?: GhostsigAdapterOptions;
-  xahau?: { request?: XahauRpcRequest };
+  xahau?: { request?: XahauRpcRequest; feeStrategy?: "base" | "open-ledger" };
 
   // Auto-reconnect on page load (default: false)
   autoReconnect?: boolean;
@@ -176,6 +176,11 @@ kit.refreshAccount()    // force-refresh account data shown in button
 kit.refreshBalance()    // force-refresh balance in button
 kit.refreshIdentity()   // force-refresh identity (name/avatar) in button
 ```
+
+For Xahau, configure the fee minimum with `xahau.feeStrategy`. Starting in
+0.3.8, `signTransaction()` and `signAndSubmit()` also accept a per-request
+`feeStrategy`. See [Xahau fee strategies](/docs/configuration/xahau#fee-strategy)
+for exact fees, ceilings and submit status.
 
 ## Customizing the Modal
 

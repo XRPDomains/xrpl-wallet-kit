@@ -48,6 +48,9 @@ export class WalletManager extends WalletEventEmitter {
   private sessionMutation: Promise<void> = Promise.resolve();
   private autoReconnectPromise?: Promise<WalletSession | null>;
   private restorationAbortController?: AbortController;
+  private readonly reconnectVisiblePrivy = () => {
+    if (document.visibilityState === "visible" && this.adapters.has("privy")) void this.reconnect("privy");
+  };
   private transactions = new Map<string, WalletTransaction>();
   private pendingConfirmations = new Map<string, AbortController>();
   private transactionStore?: WalletTransactionStore;
@@ -75,6 +78,9 @@ export class WalletManager extends WalletEventEmitter {
       });
     }
     config.adapters?.forEach((adapter) => this.register(adapter));
+    if (config.autoReconnect && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.reconnectVisiblePrivy);
+    }
   }
 
   register(adapter: WalletAdapter): this {
@@ -214,23 +220,27 @@ export class WalletManager extends WalletEventEmitter {
     return selectedNetwork;
   }
 
-  async autoReconnect(): Promise<WalletSession | null> {
+  autoReconnect(): Promise<WalletSession | null> {
+    return this.reconnect();
+  }
+
+  private async reconnect(onlyAdapterId?: string): Promise<WalletSession | null> {
     if (this.destroyed) return null;
     if (!this.config.autoReconnect) return null;
     if (this.pendingAdapterId) return null;
     if (this.autoReconnectPromise) return this.autoReconnectPromise;
     if (this.activeSession) return this.activeSession;
-    const pending = this.runAutoReconnect(this.lifecycleVersion).finally(() => {
+    const pending = this.runAutoReconnect(this.lifecycleVersion, onlyAdapterId).finally(() => {
       if (this.autoReconnectPromise === pending) this.autoReconnectPromise = undefined;
     });
     this.autoReconnectPromise = pending;
     return this.autoReconnectPromise;
   }
 
-  private async runAutoReconnect(version: number): Promise<WalletSession | null> {
+  private async runAutoReconnect(version: number, onlyAdapterId?: string): Promise<WalletSession | null> {
     const serialized = await this.storage.getItem(SESSION_KEY);
     if (version !== this.lifecycleVersion) return null;
-    if (!serialized) return this.recoverPendingReturnSession(version);
+    if (!serialized) return onlyAdapterId ? null : this.recoverPendingReturnSession(version);
     const session = this.parseStoredSession(serialized);
     if (!session) {
       await this.mutateStoredSession(() => this.storage.removeItem(SESSION_KEY));
@@ -238,6 +248,7 @@ export class WalletManager extends WalletEventEmitter {
       this.emit("session_expired", {});
       return null;
     }
+    if (onlyAdapterId && session.adapterId !== onlyAdapterId) return null;
     const adapter = this.adapters.get(session.adapterId);
     if (!adapter) {
       await this.mutateStoredSession(() => this.storage.removeItem(SESSION_KEY));
@@ -413,6 +424,13 @@ export class WalletManager extends WalletEventEmitter {
   }
 
   private async connectCore(adapterId: string, options: ConnectOptions): Promise<WalletSession> {
+    // Let a passive Privy restore finish before starting an interactive login.
+    if (adapterId === "privy" && this.autoReconnectPromise) {
+      const restored = await this.autoReconnectPromise;
+      if (options.signal) assertWalletRequestActive(options.signal);
+      if (restored && this.activeSession === restored && restored.adapterId === adapterId &&
+          this.sameNetwork(restored.account.network, options.network ?? this.getNetwork())) return restored;
+    }
     this.invalidateRestoration();
     const adapter = this.requireAdapter(adapterId);
     const network = options.network ?? this.getNetwork();
@@ -733,11 +751,18 @@ export class WalletManager extends WalletEventEmitter {
   }
 
   private resolveProtocolFee<T extends SignTransactionRequest | SignAndSubmitRequest>(request: T): T {
-    if (isLegacyNetwork(this.getAccount()?.network ?? this.getNetwork())) return request;
+    const network = this.getAccount()?.network ?? this.getNetwork();
+    const feeStrategy = request.feeStrategy;
+    if (feeStrategy !== undefined && (getNetworkFamily(network) !== "xahau" ||
+      (feeStrategy !== "base" && feeStrategy !== "open-ledger"))) {
+      throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Use base or open-ledger for a Xahau fee strategy.");
+    }
+    if (isLegacyNetwork(network)) return request;
     const caps = [this.config.preflight?.maxFeeDrops,
       request.preflight && request.preflight.maxFeeDrops, request.maxFeeDrops]
       .filter((cap): cap is string => cap !== undefined && cap !== false);
     if (this.getAdapter()?.capabilities.details?.walletManagesFees) {
+      if (feeStrategy !== undefined) throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "The active wallet sets its own fee strategy.");
       if (caps.length) throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "The active wallet sets its own fee and cannot enforce the app's fee limit.");
       return request;
     }
@@ -745,7 +770,7 @@ export class WalletManager extends WalletEventEmitter {
       throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Set a positive fee limit (maxFeeDrops).");
     }
     const maxFeeDrops = caps.reduce((min, cap) => BigInt(cap) < BigInt(min) ? cap : min);
-    return { ...request, maxFeeDrops };
+    return { ...request, maxFeeDrops, feeStrategy };
   }
 
   private prepareBatchRequest<T extends SignTransactionRequest | SignAndSubmitRequest>(request: T, adapter: WalletAdapter): T {
@@ -952,6 +977,9 @@ export class WalletManager extends WalletEventEmitter {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.reconnectVisiblePrivy);
+    }
     this.requestTracker.cancelAll();
     this.invalidateRestoration();
     this.cancelTransactionConfirmations();

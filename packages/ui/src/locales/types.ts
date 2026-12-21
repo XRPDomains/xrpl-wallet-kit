@@ -26,6 +26,8 @@ export interface WalletUiMessages {
     verifyCode: string;
     resendCode: string;
     reviewTitle: string;
+    technicalDetails?: string;
+    cancelReview?: string;
     approve: string;
   };
   connectWallet: string;

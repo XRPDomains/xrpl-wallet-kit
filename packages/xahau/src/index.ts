@@ -48,8 +48,8 @@ export interface XahauProtocolOptions {
 }
 
 export function createXahauProtocol(options: XahauProtocolOptions = {}): WalletProtocol {
-  const feeStrategy = options.feeStrategy ?? "open-ledger";
-  if (feeStrategy !== "base" && feeStrategy !== "open-ledger") throw invalid("Unknown Xahau fee strategy");
+  const defaultFeeStrategy = options.feeStrategy === undefined ? "open-ledger" : options.feeStrategy;
+  if (defaultFeeStrategy !== "base" && defaultFeeStrategy !== "open-ledger") throw invalid("Unknown Xahau fee strategy");
   const definitions = new XrplDefinitions(structuredClone(definitionsData));
   const request = options.request ?? requestXahauRpc;
   const types = XAHAU_TRANSACTION_TYPES;
@@ -100,6 +100,8 @@ export function createXahauProtocol(options: XahauProtocolOptions = {}): WalletP
     return validated.seq;
   }
   async function prepareTransaction(input: TransactionPayload, account: WalletAccount, network: WalletNetwork, policy: WalletProtocolOptions) {
+    const feeStrategy = policy.feeStrategy === undefined ? defaultFeeStrategy : policy.feeStrategy;
+    if (feeStrategy !== "base" && feeStrategy !== "open-ledger") throw invalid("Unknown Xahau fee strategy");
     networkCheck(network);
     if (!drops(policy.maxFeeDrops)) throw invalid("Xahau requires an explicit positive maxFeeDrops");
     validate(input);
@@ -146,7 +148,11 @@ export function createXahauProtocol(options: XahauProtocolOptions = {}): WalletP
       if (BigInt(values.open_ledger_fee) > BigInt(required)) required = values.open_ledger_fee;
     }
     tx.Fee ??= required;
-    if (!drops(tx.Fee) || BigInt(tx.Fee) < BigInt(required) || BigInt(tx.Fee) > BigInt(policy.maxFeeDrops)) throw invalid("Prepared fee is invalid, below estimate, or exceeds maxFeeDrops");
+    if (!drops(tx.Fee) || BigInt(tx.Fee) < BigInt(required) || BigInt(tx.Fee) > BigInt(policy.maxFeeDrops)) {
+      throw new WalletKitError(WalletKitErrorCode.INVALID_REQUEST, "Prepared fee is invalid, below estimate, or exceeds maxFeeDrops", {
+        details: { feeStrategy, requiredFeeDrops: required, maxFeeDrops: policy.maxFeeDrops, feeDrops: tx.Fee }
+      });
+    }
     strict(tx);
     return { tx, index };
   }
@@ -216,7 +222,7 @@ export function createXahauProtocol(options: XahauProtocolOptions = {}): WalletP
       const selected = structuredClone(network);
       const signer = structuredClone(account);
       const intent = structuredClone(expected);
-      const limits = { maxFeeDrops: policy.maxFeeDrops, signal: policy.signal };
+      const limits = { maxFeeDrops: policy.maxFeeDrops, feeStrategy: policy.feeStrategy, signal: policy.signal };
       assertCurrent();
       assertWalletRequestActive(limits.signal);
       const verified = protocol.verify(blob, intent, signer, selected, limits);
