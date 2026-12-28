@@ -8,6 +8,7 @@ import type { WalletBalanceResolver, WalletUiConfig, WalletUiLayout, WalletUiThe
 import "./styles.css";
 import { mountReactPreview } from "./react-preview";
 import { BATCH_TEST_ADAPTERS } from "../../shared/BatchPanel";
+import { parseAgentPayment } from "./agent-payment";
 
 if (!("Buffer" in globalThis)) {
   (globalThis as typeof globalThis & { Buffer: typeof Buffer }).Buffer = Buffer;
@@ -38,6 +39,65 @@ const chainSelect = document.querySelector<HTMLSelectElement>("#chain")!;
 const maxFeeInput = document.querySelector<HTMLInputElement>("#max-fee-drops")!;
 maxFeeInput.addEventListener("input", () => maxFeeInput.setCustomValidity(""));
 const genericTx = document.querySelector<HTMLTextAreaElement>("#generic-tx")!;
+const agentIntent = document.querySelector<HTMLTextAreaElement>("#agent-payment-intent")!;
+const agentReview = document.querySelector<HTMLButtonElement>("#agent-payment-review")!;
+const agentSubmit = document.querySelector<HTMLButtonElement>("#agent-payment-submit")!;
+const agentResult = document.querySelector<HTMLPreElement>("#agent-payment-result")!;
+let reviewedPayment: { tx: ReturnType<typeof parseAgentPayment>; session: NonNullable<ReturnType<WalletManager["getSession"]>> } | undefined;
+
+agentIntent.addEventListener("input", () => {
+  reviewedPayment = undefined;
+  agentSubmit.disabled = true;
+  agentResult.textContent = "";
+});
+
+agentReview.addEventListener("click", async () => {
+  reviewedPayment = undefined;
+  agentSubmit.disabled = true;
+  agentReview.disabled = true;
+  try {
+    const session = manager?.getSession();
+    if (!session || getSelectedNetwork() !== "testnet" || manager.getNetwork().id !== "testnet") {
+      throw new Error("Connect a wallet on XRPL Testnet.");
+    }
+    if (!manager.getAdapter()?.capabilities.signAndSubmit) throw new Error("This wallet does not support signing and submitting.");
+    const source = agentIntent.value;
+    const tx = parseAgentPayment(source);
+    const report = await manager.preflightTransaction({ txJson: { ...tx, Account: session.account.address }, preflight: {} }, "sign-and-submit");
+    if (source !== agentIntent.value || session !== manager.getSession()) return;
+    if (!report.allowed) throw new Error(report.issues.map(issue => issue.message).join("\n"));
+    const drops = BigInt(tx.Amount);
+    const amount = `${drops / 1_000_000n}.${String(drops % 1_000_000n).padStart(6, "0")}`.replace(/\.?0+$/, "");
+    agentResult.textContent = [
+      "XRPL Testnet", `From: ${session.account.address}`, `To: ${tx.Destination}`,
+      `Amount: ${amount} XRP`, ...(tx.DestinationTag === undefined ? [] : [`Destination tag: ${tx.DestinationTag}`]),
+      "Review the network fee in your wallet."
+    ].join("\n");
+    reviewedPayment = { tx, session };
+    agentSubmit.disabled = false;
+  } catch (error) {
+    agentResult.textContent = error instanceof Error ? error.message : formatError(error);
+  } finally {
+    agentReview.disabled = false;
+  }
+});
+
+agentSubmit.addEventListener("click", async () => {
+  const reviewed = reviewedPayment;
+  reviewedPayment = undefined;
+  agentSubmit.disabled = true;
+  if (!reviewed || reviewed.session !== manager?.getSession() || getSelectedNetwork() !== "testnet" || manager.getNetwork().id !== "testnet") {
+    agentResult.textContent = "Wallet or network changed. Review the payment again.";
+    return;
+  }
+  try {
+    await runTransaction(agentResult, "agent_payment", { txJson: reviewed.tx, methodHint: "generic" }, true);
+  } catch (error) {
+    const failure = error as { code?: string; details?: { hash?: string; outcomeUnknown?: boolean } };
+    const message = failure.details?.outcomeUnknown ? "Outcome unknown. Check the ledger before trying again." : formatError(error);
+    showTransactionError(agentResult, [failure.code, message, failure.details?.hash].filter(Boolean).join("\n"));
+  }
+});
 const genericTemplate = document.querySelector<HTMLSelectElement>("#generic-template")!;
 const genericResult = document.querySelector<HTMLPreElement>("#generic-result")!;
 const genericButton = document.querySelector<HTMLButtonElement>("#generic-sign-button")!;
@@ -797,13 +857,13 @@ type PreviewTransactionRequest = {
   submit: boolean;
 };
 
-async function runTransaction(target: HTMLPreElement, name: string, request: Omit<PreviewTransactionRequest, "submit">) {
+async function runTransaction(target: HTMLPreElement, name: string, request: Omit<PreviewTransactionRequest, "submit">, submit = transactionMode.value === "sign-and-submit") {
   if (transactionPending) throw new Error("A transaction request is already pending.");
   const account = manager.getAccount();
   if (!account) throw new Error("Connect a wallet first");
   if (request.txJson.Account !== undefined && request.txJson.Account !== account.address) throw new Error("Transaction Account differs from the connected wallet");
   request = { ...request, txJson: { ...request.txJson, Account: account.address } };
-  const requestPreview = createTransactionRequestPreview({ ...request, submit: transactionMode.value === "sign-and-submit" });
+  const requestPreview = createTransactionRequestPreview({ ...request, submit });
   showTransactionRequest(target, requestPreview.submit ? "Requesting signature and submit..." : "Requesting signature only (no submit)...", requestPreview);
   log(`${name}_request`, requestPreview);
   transactionPending = true;

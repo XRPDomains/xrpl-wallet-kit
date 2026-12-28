@@ -258,6 +258,12 @@
         <div class="lab-actions"><button id="generic-sign-button" type="button">Sign transaction</button><button id="cancel-request-button" type="button" class="secondary-button">Cancel pending request</button></div>
         <h3 class="result-heading">Result</h3>
         <pre id="generic-result">Connect a wallet, then select a transaction template.</pre>
+        <details>
+          <summary>Agent Payment · XRPL Testnet</summary>
+          <label><span>Payment intent JSON</span><textarea id="agent-payment-intent" rows="7" spellcheck="false"></textarea></label>
+          <div class="lab-actions"><button id="agent-payment-review" type="button">Review payment</button><button id="agent-payment-submit" type="button" disabled>Open wallet to confirm</button></div>
+          <pre id="agent-payment-result" aria-live="polite"></pre>
+        </details>
       </section>
 
       <details class="event-log">

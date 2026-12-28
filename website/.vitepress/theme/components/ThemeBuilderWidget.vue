@@ -350,6 +350,7 @@
                 :key="state.value"
                 class="tb-view-btn tb-state-btn"
                 :class="{ active: previewState === state.value }"
+                :data-theme-preview="state.value"
                 @click="previewState = state.value"
               >
                 {{ state.label }}
@@ -440,6 +441,11 @@
           <button class="tb-copy-btn" @click="copyCode">{{ copied ? '✓ Copied!' : 'Copy Code' }}</button>
         </div>
         <pre class="tb-code"><code>{{ codeSnippet }}</code></pre>
+        <div class="tb-code-header">
+          <label>Import theme <input type="file" accept=".json,application/json" @change="importTheme" /></label>
+          <button class="tb-copy-btn" type="button" @click="exportTheme">Export Theme JSON</button>
+        </div>
+        <p v-if="themeFileMessage" role="status">{{ themeFileMessage }}</p>
       </div>
     </div><!-- /.tb-inner -->
   </div>
@@ -450,33 +456,47 @@ import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from
 import { loadWalletKit } from '../loadWalletKit'
 import { loadClaspAdapterFactory } from '../loadClaspAdapter'
 import { createThemeBuilderPrivyAdapter } from '../createThemeBuilderPrivyAdapter'
+import { parseThemeFile, themeDefaults } from '../theme-file'
 
 // ── Config state ──────────────────────────────────────────────
-const config = reactive({
-  layout:       'auto',
-  mode:         'light',
-  themeName:    'default',
-  size:         'default',
-  btnVariant:   'default',
-  btnSize:      'md',
-  accent:       '#0078ae',
-  accentText:   '',
-  success:      '',
-  error:        '',
-  background:   '',
-  foreground:   '',
-  muted:        '',
-  surface:      '',
-  surfaceHover: '',
-  border:       '',
-  overlay:      '',
-  overlayBlur:  0,
-  radius:       '14px',
-  walletRadius: '10px',
-  spinnerTrail: '',
-  headerBackground: '',
-  fontFamily:   '',
-})
+const config = reactive({ ...themeDefaults })
+const themeFileMessage = ref('')
+let themeImportVersion = 0
+
+async function importTheme(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const version = ++themeImportVersion
+  themeFileMessage.value = ''
+  try {
+    if (file.size > 16_384) throw new Error('Theme JSON exceeds 16 KB.')
+    const theme = parseThemeFile(await file.text())
+    if (version !== themeImportVersion) return
+    activePreset.value = 'custom'
+    Object.assign(config, theme)
+    themeFileMessage.value = 'Theme imported.'
+  } catch (error) {
+    if (version === themeImportVersion) themeFileMessage.value = error instanceof Error ? error.message : 'Theme import failed.'
+  }
+}
+
+function exportTheme() {
+  const text = JSON.stringify({ version: 1, theme: { ...config } }, null, 2)
+  try {
+    parseThemeFile(text)
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'wallet-kit.theme.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    themeFileMessage.value = 'Theme exported.'
+  } catch (error) {
+    themeFileMessage.value = error instanceof Error ? error.message : 'Theme export failed.'
+  }
+}
 
 // ── Accordion collapsed state ─────────────────────────────────
 const collapsed = reactive({
@@ -510,7 +530,7 @@ const mobileControlTabs: Array<{ value: MobileControlTab; label: string }> = [
   { value: 'colors', label: 'Colors' },
   { value: 'radius', label: 'Radius' },
 ]
-type PreviewState = 'wallets' | 'connecting' | 'error'
+type PreviewState = 'wallets' | 'connecting' | 'error' | 'otp' | 'payment'
 const previewState = ref<PreviewState>('wallets')
 const activePreset  = ref<string>('default')
 const copied        = ref(false)
@@ -524,6 +544,7 @@ let kitBundle:      any = null
 let inlineObserver: MutationObserver | null = null
 let inlineObserverCleanup: (() => void) | null = null
 let previewManager: any = null
+let interactionPreviewManager: any = null
 let previewManagerKey = ''
 const previewFrames = new Set<number>()
 let previewUpdateFrame: number | null = null
@@ -650,6 +671,8 @@ const previewStates: Array<{ value: PreviewState; label: string }> = [
   { value: 'wallets',     label: 'Wallets' },
   { value: 'connecting',  label: 'Connecting' },
   { value: 'error',       label: 'Error' },
+  { value: 'otp',         label: 'OTP' },
+  { value: 'payment',     label: 'Payment review' },
 ]
 const swatches = [
   { value: '#0078ae', label: 'XRPL Blue' },
@@ -936,7 +959,7 @@ const codeSnippet = computed(() => {
     if (config.overlayBlur)                themeLines.push(`    overlayBlur: ${config.overlayBlur},`)
     if (config.spinnerTrail)               themeLines.push(`    spinnerTrail: "${config.spinnerTrail}",`)
     if (config.headerBackground)           themeLines.push(`    headerBackground: "${config.headerBackground}",`)
-    if (config.fontFamily)                 themeLines.push(`    fontFamily: "${config.fontFamily}",`)
+    if (config.fontFamily)                 themeLines.push(`    fontFamily: ${JSON.stringify(config.fontFamily)},`)
   }
 
   const themeModeLine = config.mode   !== 'light'   ? `\n  themeMode: "${config.mode}",`   : ''
@@ -1068,7 +1091,12 @@ function renderPreview() {
   mount.style.position = 'relative'
 
   const { WalletModal, WalletButtonController } = kitBundle
-  const manager = buildMockManager()
+  void interactionPreviewManager?.destroy()
+  interactionPreviewManager = null
+  const state = previewState.value
+  const manager = state === 'otp' || state === 'payment'
+    ? (interactionPreviewManager = createInteractionPreview(state))
+    : buildMockManager()
   if (!manager) return
   const sdkThemeName = getSdkThemeName()
 
@@ -1086,6 +1114,7 @@ function renderPreview() {
   }
   if (config.accentText) themeObj.accentText = config.accentText
   if (config.success)    themeObj.success    = config.success
+  if (config.error)      themeObj.error      = config.error
   if (config.background) themeObj.background = config.background
   if (config.foreground) themeObj.foreground = config.foreground
   if (config.muted)      themeObj.muted      = config.muted
@@ -1139,7 +1168,9 @@ function replayModalState(manager: any) {
   if (!modalInstance || !manager) return
   const adapterId = selectedWalletIds.value[0]
   try {
-    if (previewState.value === 'connecting') {
+    if (previewState.value === 'otp' || previewState.value === 'payment') {
+      manager.emit?.('connecting', { adapterId: 'theme-preview', recovering: false })
+    } else if (previewState.value === 'connecting') {
       manager.emit?.('connecting', { adapterId, recovering: false })
     } else if (previewState.value === 'error') {
       manager.emit?.('connecting', { adapterId, recovering: false })
@@ -1151,6 +1182,34 @@ function replayModalState(manager: any) {
       })
     }
   } catch {}
+}
+
+function createInteractionPreview(state: 'otp' | 'payment') {
+  const noop = () => {}
+  const interaction = state === 'otp' ? {
+    kind: 'code', title: 'Enter confirmation code', submitLabel: 'Verify code',
+    fields: [{ name: 'code', label: 'Confirmation code', type: 'text', autocomplete: 'one-time-code', inputMode: 'numeric', codeLength: 6 }],
+    submit: noop, cancel: noop,
+  } : {
+    kind: 'review', title: 'Review payment', submitLabel: 'Confirm payment',
+    details: [
+      { label: 'Network', value: 'XRPL Testnet' },
+      { label: 'Amount', value: '1.25 XRP' },
+      { label: 'Destination', value: 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh' },
+      { label: 'Network fee', value: '0.000012 XRP' },
+    ],
+    submit: noop, cancel: noop,
+  }
+  return kitBundle.createWalletClient({
+    network: 'testnet', storage: 'memory',
+    adapters: [{
+      adapterApiVersion: '1.2',
+      metadata: { id: 'theme-preview', name: state === 'otp' ? 'Privy' : 'Payment preview', type: 'embedded' },
+      capabilities: { connect: true },
+      async connect() { throw new Error('This preview uses sample data.') },
+      onInteraction(listener: (value: typeof interaction) => void) { listener(interaction); return noop },
+    }],
+  })
 }
 
 // ── Inline containment (persistent: catches every internal SDK mount() call) ──
@@ -1408,6 +1467,8 @@ onUnmounted(() => {
   inlineObserverCleanup = null
   previewManager?.destroy()
   previewManager = null
+  void interactionPreviewManager?.destroy()
+  interactionPreviewManager = null
   if (inlineObserver) { inlineObserver.disconnect(); inlineObserver = null }
   if (buttonInstance) { try { buttonInstance.destroy() } catch {} }
   if (modalInstance)  { try { modalInstance.destroy()  } catch {} }

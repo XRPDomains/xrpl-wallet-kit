@@ -9,6 +9,8 @@ This skill is an agent-readable implementation guide for building or reviewing w
 
 It is intentionally portable. Codex may load it as a skill; Claude Code, Antigravity, or other coding agents can read this `SKILL.md` directly and follow the same workflow. If an agent does not understand the YAML frontmatter, ignore it and start from this section.
 
+For an agent-prepared XRP payment that a user reviews and approves in their wallet, use the [Testnet Payment example](../../examples/vanilla/AGENT_PAYMENT.md). The agent prepares the intent and the Kit opens the user's wallet after an explicit approval action.
+
 ## When To Use
 
 Use this guide when the task involves:
