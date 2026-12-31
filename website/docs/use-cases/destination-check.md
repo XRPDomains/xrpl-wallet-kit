@@ -160,9 +160,14 @@ type PaymentSnapshot = {
 const RLUSD_ISSUER = "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De";
 const RLUSD_CURRENCY = "524C555344000000000000000000000000000000";
 
+type CheckStatus = "allowed" | "blocked" | "unavailable" | "inconclusive";
+
+const CHECK_MAX_AGE_MS = 30_000; // Example dApp policy
+
 type Check = {
   payment: PaymentSnapshot;
-  status: "pending" | "usable" | "unavailable" | "inconclusive";
+  startedAt: number;
+  status: "pending" | CheckStatus;
 };
 
 function createPaymentCheck(policy: "advisory" | "required") {
@@ -246,14 +251,14 @@ function createPaymentCheck(policy: "advisory" | "required") {
     invalidate();
     const payment = snapshot(tx, manager);
     if (!payment) return null;
-    check = { payment, status: "pending" };
+    check = { payment, startedAt: Date.now(), status: "pending" };
     return check;
   }
 
   // Ignore responses from checks that were invalidated or replaced.
   function finish(
     started: Check,
-    status: "usable" | "unavailable" | "inconclusive",
+    status: CheckStatus,
   ): boolean {
     if (check !== started || started.status !== "pending") return false;
     started.status = status;
@@ -274,12 +279,17 @@ function createPaymentCheck(policy: "advisory" | "required") {
   async function openWalletApproval(txJson: DirectPayment, manager: WalletManager) {
     const submitted = structuredClone(txJson);
     const current = snapshot(submitted, manager);
-    if (!check || !current || !matches(check.payment, current)) {
+    if (
+      !check ||
+      !current ||
+      !matches(check.payment, current) ||
+      Date.now() - check.startedAt >= CHECK_MAX_AGE_MS
+    ) {
       invalidate();
       return false; // Stop; run a new check if supported and needed
     }
     const allowed =
-      check.status === "usable" ||
+      check.status === "allowed" ||
       (policy === "advisory" &&
         (check.status === "unavailable" || check.status === "inconclusive") &&
         continuedWithoutCheck === check);
@@ -293,7 +303,10 @@ function createPaymentCheck(policy: "advisory" | "required") {
 ```
 
 Call `start()`, send a copy of its returned `payment` to your backend, and call
-`finish()` only after classifying the response. Ignore the response in your UI as
+`finish()` only after classifying the response. For a usable result, apply the
+dApp’s policy to the ledger and screening findings and pass `"allowed"` or
+`"blocked"`. A blocked finding stops wallet approval in either mode. Reserve
+`"unavailable"` and `"inconclusive"` for the cases described above. Ignore the response in your UI as
 well if `finish()` returns `false`. In the backend, convert XRP drops to XRP units
 with `dropsToXrp()` from `xrpl`, and pass the RLUSD value as is.
 
@@ -326,7 +339,9 @@ the dApp can use its normal wallet flow without showing a Dioptra result.
 ## Ledger Changes Before Submission
 
 Ledger settings can change before submission, and responses may be cached for up
-to 30 seconds. Run the check shortly before wallet approval. If the result
+to 30 seconds. The example also expires its local result 30 seconds after the
+request starts, even when the payment is unchanged. If that window passes, keep
+wallet approval closed and let the user request a fresh check. If the result
 indicates that the data is stale, treat it as inconclusive and apply the dApp's
 policy above.
 
