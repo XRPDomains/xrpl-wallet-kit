@@ -168,6 +168,7 @@ export default defineConfig({
           { text: "NFT Marketplace",     link: "/docs/use-cases/nft-marketplace" },
           { text: "DEX & AMM",           link: "/docs/use-cases/dex-amm" },
           { text: "Payments & Commerce", link: "/docs/use-cases/payments" },
+          { text: "Optional Destination Check", link: "/docs/use-cases/destination-check" },
           { text: "Cross-chain Bridge",  link: "/docs/use-cases/bridge" },
         ],
       },
